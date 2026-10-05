@@ -88,6 +88,9 @@ class PyosysClass:
 	:param name_pool: Whether this class's methods resolve names through its
 	    design's ``TwinePool``.
 	:param shared: Whether Python holds this class through a ``std::shared_ptr``.
+	:param default_constructor: Emit a default constructor even though the
+	    header declares none. Useful for classes that rely on the implicit
+	    default constructor, which the header parser cannot see.
 	"""
 
 	name: str
@@ -102,6 +105,8 @@ class PyosysClass:
 	name_pool: bool = False
 
 	shared: bool = False
+
+	default_constructor: bool = False
 
 
 @dataclass
@@ -250,6 +255,25 @@ pyosys_headers = [
 				string_expr="std::to_string((size_t)&s)",  # there is no better identitification string for a Design for good reasons
 				hash_expr="s",
 				denylist=frozenset({"selected_whole_modules"}),  # deprecated
+			),
+		],
+	),
+	PyosysHeader(
+		"kernel/sigtools.h",
+		[
+			PyosysClass(
+				"SigPool",
+				denylist=frozenset({"bits"}),
+				default_constructor=True,
+			),
+			PyosysClass(
+				"SigMapView",
+				denylist=frozenset({"database"}),
+				default_constructor=True,
+			),
+			PyosysClass(
+				"SigMap",
+				denylist=frozenset({"database"}),
 			),
 		],
 	),
@@ -599,6 +623,8 @@ class PyosysWrapperGenerator:
 				python_name_override = "__lt__"
 			elif function.operator == "[]" and function.const:
 				python_name_override = "__getitem__"
+			elif function.operator == "()":
+				python_name_override = "__call__"
 			else:
 				return
 
@@ -800,6 +826,24 @@ class PyosysWrapperGenerator:
 		)
 
 		self.process_class_members(metadata, metadata, cls, basename)
+
+		has_constructor = any(
+			method.constructor
+			and not method.deleted
+			and not method.template
+			and not method.vararg
+			and method.access == "public"
+			and not any(
+				isinstance(param.type, MoveReference) for param in method.parameters
+			)
+			for method in cls.methods
+		)
+		if (
+			metadata.default_constructor
+			and not metadata.ref_only
+			and not has_constructor
+		):
+			print("\t\t\t.def(py::init<>())", file=self.f)
 
 		if basename == "Design":
 			print(
