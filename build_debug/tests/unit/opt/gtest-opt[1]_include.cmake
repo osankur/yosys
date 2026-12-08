@@ -1,0 +1,5 @@
+if(EXISTS "/home/osankur/tools/yosys/build_debug/tests/unit/opt/gtest-opt[1]_tests.cmake")
+  include("/home/osankur/tools/yosys/build_debug/tests/unit/opt/gtest-opt[1]_tests.cmake")
+else()
+  add_test(gtest-opt_NOT_BUILT gtest-opt_NOT_BUILT)
+endif()

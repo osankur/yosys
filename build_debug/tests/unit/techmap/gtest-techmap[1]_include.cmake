@@ -1,0 +1,5 @@
+if(EXISTS "/home/osankur/tools/yosys/build_debug/tests/unit/techmap/gtest-techmap[1]_tests.cmake")
+  include("/home/osankur/tools/yosys/build_debug/tests/unit/techmap/gtest-techmap[1]_tests.cmake")
+else()
+  add_test(gtest-techmap_NOT_BUILT gtest-techmap_NOT_BUILT)
+endif()

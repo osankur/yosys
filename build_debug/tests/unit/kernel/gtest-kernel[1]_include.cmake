@@ -1,0 +1,5 @@
+if(EXISTS "/home/osankur/tools/yosys/build_debug/tests/unit/kernel/gtest-kernel[1]_tests.cmake")
+  include("/home/osankur/tools/yosys/build_debug/tests/unit/kernel/gtest-kernel[1]_tests.cmake")
+else()
+  add_test(gtest-kernel_NOT_BUILT gtest-kernel_NOT_BUILT)
+endif()

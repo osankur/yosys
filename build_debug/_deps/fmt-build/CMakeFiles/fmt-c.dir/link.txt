@@ -1,0 +1,2 @@
+/usr/bin/ar qc libfmt-cd.a "CMakeFiles/fmt-c.dir/src/fmt-c.cc.o"
+/usr/bin/ranlib libfmt-cd.a

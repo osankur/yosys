@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+
+help() {
+	{
+		echo ""
+		echo "Usage: $0 [--exec] [--prefix pf] args.."
+		echo "       $0 --build modname.so cppsources.."
+		echo ""
+		echo "Replacement args:"
+		echo "    --cxx         /usr/bin/c++"
+		echo "    --cxxflags    $( echo '-std=c++20 -fPIC -D_YOSYS_ -DYOSYS_VER="0.69+191" -DYOSYS_MAJOR=0 -DYOSYS_MINOR=69 -DYOSYS_COMMIT=191 -I/home/osankur/tools/yosys/build_debug/share/include' | fmt -w60 | sed ':a;N;$!ba;s/\n/ \\\n                      /g' )"
+		echo "    --linkflags   -fPIC -L/home/osankur/tools/yosys/build_debug"
+		echo "    --ldflags     (alias of --linkflags)"
+		echo "    --libs        "
+		echo "    --ldlibs      (alias of --libs)"
+		echo "    --bindir      /home/osankur/tools/yosys/build_debug"
+		echo "    --datdir      /home/osankur/tools/yosys/build_debug/share"
+		echo ""
+		echo "All other args are passed through as they are."
+		echo ""
+		echo "Use --exec to call a command instead of generating output. Example usage:"
+		echo ""
+		echo "  $0 --exec --cxx --cxxflags --ldflags -o plugin.so -shared plugin.cc --libs"
+		echo ""
+		echo "The above command can be abbreviated as:"
+		echo ""
+		echo "  $0 --build plugin.so plugin.cc"
+		echo ""
+		echo "Use --prefix to change the prefix for the special args from '--' to"
+		echo "something else. Example:"
+		echo ""
+		echo "  $0 --prefix @ bindir: @bindir"
+		echo ""
+		echo "The args --bindir and --datdir can be directly followed by a slash and"
+		echo "additional text. Example:"
+		echo ""
+		echo "  $0 --datdir/simlib.v"
+		echo ""
+	} >&$(( $1 + 1))
+	exit $1
+}
+
+if [ $# -eq 0 ]; then
+	help 1
+fi
+
+if [ "$1" = "--build" ]; then
+	modname="$2"; shift 2
+	set -- --exec --cxx --cxxflags --ldflags -o "$modname" -shared "$@" --libs
+fi
+
+prefix="--"
+get_prefix=false
+exec_mode=false
+declare -a tokens=()
+
+for opt; do
+	if $get_prefix; then
+		prefix="$opt"
+		get_prefix=false
+		continue
+	fi
+	case "$opt" in
+		"$prefix"cxx)
+			tokens=( "${tokens[@]}"  /usr/bin/c++       ) ;;
+		"$prefix"cxxflags)
+			tokens=( "${tokens[@]}"  -std=c++20 -fPIC -D_YOSYS_ -DYOSYS_VER="0.69+191" -DYOSYS_MAJOR=0 -DYOSYS_MINOR=69 -DYOSYS_COMMIT=191 -I/home/osankur/tools/yosys/build_debug/share/include  ) ;;
+		"$prefix"linkflags)
+			tokens=( "${tokens[@]}"  -fPIC -L/home/osankur/tools/yosys/build_debug   ) ;;
+		"$prefix"libs)
+			tokens=( "${tokens[@]}"      ) ;;
+		"$prefix"ldflags)
+			tokens=( "${tokens[@]}"  -fPIC -L/home/osankur/tools/yosys/build_debug   ) ;;
+		"$prefix"ldlibs)
+			tokens=( "${tokens[@]}"      ) ;;
+		"$prefix"bindir)
+			tokens=( "${tokens[@]}" '/home/osankur/tools/yosys/build_debug'   ) ;;
+		"$prefix"datdir)
+			tokens=( "${tokens[@]}" '/home/osankur/tools/yosys/build_debug/share'   ) ;;
+		"$prefix"bindir/*)
+			tokens=( "${tokens[@]}" '/home/osankur/tools/yosys/build_debug'"${opt#${prefix}bindir}" ) ;;
+		"$prefix"datdir/*)
+			tokens=( "${tokens[@]}" '/home/osankur/tools/yosys/build_debug/share'"${opt#${prefix}datdir}" ) ;;
+		--help|-\?|-h)
+			if [ ${#tokens[@]} -eq 0 ]; then
+				help 0
+			else
+				tokens=( "${tokens[@]}" "$opt" )
+			fi ;;
+		--exec)
+			if [ ${#tokens[@]} -eq 0 ]; then
+				exec_mode=true
+			else
+				tokens=( "${tokens[@]}" "$opt" )
+			fi ;;
+		--prefix)
+			if [ ${#tokens[@]} -eq 0 ]; then
+				get_prefix=true
+			else
+				tokens=( "${tokens[@]}" "$opt" )
+			fi ;;
+		*)
+			tokens=( "${tokens[@]}" "$opt" )
+	esac
+done
+
+if $exec_mode; then
+	exec "${tokens[@]}"
+fi
+
+echo "${tokens[@]}"
+exit 0

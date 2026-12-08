@@ -1,0 +1,9 @@
+file(REMOVE_RECURSE
+  "CMakeFiles/yosys_torder.dir/torder.cc.o"
+  "CMakeFiles/yosys_torder.dir/torder.cc.o.d"
+)
+
+# Per-language clean rules from dependency scanning.
+foreach(lang CXX)
+  include(CMakeFiles/yosys_torder.dir/cmake_clean_${lang}.cmake OPTIONAL)
+endforeach()

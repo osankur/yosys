@@ -41,6 +41,12 @@ struct proc_dlatch_db_t
 	dict<SigBit, pair<Cell*, int>> mux_drivers;
 	dict<SigBit, int> sigusers;
 	pool<SigBit> active_bits;
+	dict<SigBit, int> extra_readers;
+	bool all_processes_muxed = true;
+
+	// Results of the current find_mux_feedback/find_mux_constant query.  The
+	// mux network is a DAG, and re-walking shared subtrees is exponential.
+	dict<SigBit, int> feedback_memo;
 
 	proc_dlatch_db_t(Module *module) : module(module), sigmap(module)
 	{
@@ -79,7 +85,96 @@ struct proc_dlatch_db_t
 			if (wire->port_input)
 				for (auto bit : sigmap(wire))
 					sigusers[bit]++;
+			if (wire->port_output || wire->get_bool_attribute(ID::keep))
+				count_extra_readers(wire);
 		}
+
+		// after proc_mux, sync rules hold the only process reads that are not muxes
+		for (auto [_, proc] : module->processes) {
+			if (has_assignments(&proc->root_case))
+				all_processes_muxed = false;
+			for (auto sync : proc->syncs) {
+				count_extra_readers(sync->signal);
+				for (auto &[lhs, rhs] : sync->actions)
+					count_extra_readers(rhs);
+				for (auto &mem_write : sync->mem_write_actions) {
+					count_extra_readers(mem_write.address);
+					count_extra_readers(mem_write.data);
+					count_extra_readers(mem_write.enable);
+				}
+			}
+		}
+	}
+
+	static bool has_assignments(RTLIL::CaseRule *case_rule)
+	{
+		for (auto &[lhs, rhs] : case_rule->actions)
+			if (!lhs.empty())
+				return true;
+		for (auto switch_rule : case_rule->switches)
+			for (auto sub_case : switch_rule->cases)
+				if (has_assignments(sub_case))
+					return true;
+		return false;
+	}
+
+	void count_extra_readers(const SigSpec &sig)
+	{
+		for (auto bit : sigmap(sig))
+			extra_readers[bit]++;
+	}
+
+	int readers(SigBit bit)
+	{
+		return sigusers[bit] + extra_readers[bit];
+	}
+
+	struct hold_cone_t
+	{
+		SigBit q;
+		dict<SigBit, int> uses; // reads of each bit by the cone muxes
+		pool<SigBit> reaches_q; // bits whose value can come from q
+	};
+
+	void count_hold_uses(SigBit bit, hold_cone_t &cone)
+	{
+		auto it = mux_drivers.find(bit);
+		if (bit == cone.q || it == mux_drivers.end())
+			return;
+
+		auto [cell, index] = it->second;
+		if (cell->has_keep_attr())
+			return;
+
+		SigSpec sig_a = sigmap(cell->getPort(ID::A));
+		SigSpec sig_b = sigmap(cell->getPort(ID::B));
+		int width = GetSize(sig_a);
+		SigSpec inputs = sig_a[index];
+		if (cell->type == ID($bwmux))
+			inputs.append(sig_b[index]);
+		else
+			for (int i = 0; i < GetSize(sig_b) / width; i++)
+				inputs.append(sig_b[i*width + index]);
+
+		for (auto input : inputs) {
+			if (cone.uses[input]++ == 0)
+				count_hold_uses(input, cone);
+			if (cone.reaches_q.count(input))
+				cone.reaches_q.insert(bit);
+		}
+	}
+
+	// q and every mux bit it reaches only feed the hold path
+	bool is_unused_latch(SigBit q, SigBit d)
+	{
+		if (!all_processes_muxed || readers(d) != 1)
+			return false;
+		hold_cone_t cone = {q, {}, {q}};
+		count_hold_uses(d, cone);
+		for (auto [bit, uses] : cone.uses)
+			if (cone.reaches_q.count(bit) && readers(bit) != uses)
+				return false;
+		return cone.uses.count(q);
 	}
 
 	bool quickcheck(const SigSpec &haystack, const SigSpec &needle)
@@ -179,13 +274,23 @@ struct proc_dlatch_db_t
 					cell->type, module->name, cell->name, cell->get_src_attribute());
 	}
 
-	int find_mux_feedback(SigBit haystack, SigBit needle, bool set_undef)
+	int find_mux_feedback(SigBit haystack, SigBit needle, bool set_undef, bool force_undef = false)
 	{
-		if (sigusers[haystack] > 1)
+		feedback_memo.clear();
+		return find_mux_feedback_rec(haystack, needle, set_undef, force_undef);
+	}
+
+	int find_mux_feedback_rec(SigBit haystack, SigBit needle, bool set_undef, bool force_undef)
+	{
+		if (sigusers[haystack] > 1 && !force_undef)
 			set_undef = false;
 
 		if (haystack == needle)
 			return true_node;
+
+		auto memo_it = feedback_memo.find(haystack);
+		if (memo_it != feedback_memo.end())
+			return memo_it->second;
 
 		auto it = mux_drivers.find(haystack);
 		if (it == mux_drivers.end())
@@ -205,7 +310,7 @@ struct proc_dlatch_db_t
 
 		pool<int> children;
 
-		int n = find_mux_feedback(sig_a[index], needle, set_undef);
+		int n = find_mux_feedback_rec(sig_a[index], needle, set_undef, force_undef);
 		if (n != false_node) {
 			if (set_undef && sig_a[index] == needle) {
 				SigSpec sig = cell->getPort(ID::A);
@@ -228,7 +333,7 @@ struct proc_dlatch_db_t
 		}
 
 		for (int i = 0; i < (is_bwmux ? 1 : GetSize(sig_s)); i++) {
-			n = find_mux_feedback(sig_b[i*width + index], needle, set_undef);
+			n = find_mux_feedback_rec(sig_b[i*width + index], needle, set_undef, force_undef);
 			if (n != false_node) {
 				if (set_undef && sig_b[i*width + index] == needle) {
 					SigSpec sig = cell->getPort(ID::B);
@@ -248,19 +353,33 @@ struct proc_dlatch_db_t
 
 		active_bits.erase(haystack);
 
-		if (children.empty())
+		if (children.empty()) {
+			feedback_memo[haystack] = false_node;
 			return false_node;
+		}
 
-		return make_inner(children);
+		int result = make_inner(children);
+		feedback_memo[haystack] = result;
+		return result;
 	}
 
 	int find_mux_constant(SigBit haystack, State needle, bool set_undef)
+	{
+		feedback_memo.clear();
+		return find_mux_constant_rec(haystack, needle, set_undef);
+	}
+
+	int find_mux_constant_rec(SigBit haystack, State needle, bool set_undef)
 	{
 		if (sigusers[haystack] > 1)
 			set_undef = false;
 
 		if (haystack == SigBit(needle))
 			return true_node;
+
+		auto memo_it = feedback_memo.find(haystack);
+		if (memo_it != feedback_memo.end())
+			return memo_it->second;
 
 		auto it = mux_drivers.find(haystack);
 		if (it == mux_drivers.end())
@@ -280,7 +399,7 @@ struct proc_dlatch_db_t
 
 		pool<int> children;
 
-		int n = find_mux_constant(sig_a[index], needle, set_undef);
+		int n = find_mux_constant_rec(sig_a[index], needle, set_undef);
 		if (n != false_node) {
 			if (set_undef && sig_a[index] == SigBit(needle)) {
 				SigSpec sig = cell->getPort(ID::A);
@@ -297,9 +416,9 @@ struct proc_dlatch_db_t
 		}
 
 		for (int i = 0; i < (is_bwmux ? 1 : GetSize(sig_s)); i++) {
-			n = find_mux_constant(sig_b[i*width + index], needle, set_undef);
+			n = find_mux_constant_rec(sig_b[i*width + index], needle, set_undef);
 			if (n != false_node) {
-				if (set_undef && sig_b[i*width + index] == SigBit(needle)) {
+				if (set_undef && sig_b[i*width + index] == needle) {
 					SigSpec sig = cell->getPort(ID::B);
 					sig[i*width + index] = State::Sx;
 					cell->setPort(ID::B, sig);
@@ -310,10 +429,14 @@ struct proc_dlatch_db_t
 
 		active_bits.erase(haystack);
 
-		if (children.empty())
+		if (children.empty()) {
+			feedback_memo[haystack] = false_node;
 			return false_node;
+		}
 
-		return make_inner(children);
+		int result = make_inner(children);
+		feedback_memo[haystack] = result;
+		return result;
 	}
 
 	SigBit make_hold(int n, string &src)
@@ -399,6 +522,7 @@ struct proc_dlatch_db_t
 
 		CellTypes ct;
 		ct.setup_internals();
+		ct.cell_types.erase(ID($barrier));
 
 		for (auto cell : module->cells())
 		for (auto conn : cell->connections()) {
@@ -448,7 +572,7 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 
 		if (proc->get_bool_attribute(ID::always_ff))
 			log_error("Found non edge/level sensitive event in always_ff process `%s.%s'.\n",
-					db.module->name.c_str(), proc->name.c_str());
+					db.module->name, proc->name);
 
 		for (auto ss : sr->actions)
 		{
@@ -467,11 +591,20 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 		sr->actions.clear();
 	}
 
+	bool may_drop_latch = !proc->get_bool_attribute(ID::always_latch);
+
 	latches_out_in.sort();
 	for (auto &it : latches_out_in) {
 		if (db.find_mux_feedback(it.second, it.first, false) == db.false_node) {
 			nolatches_bits.first.append(it.first);
 			nolatches_bits.second.append(it.second);
+			continue;
+		}
+
+		// cut the hold path and leave the output undriven
+		if (may_drop_latch && db.is_unused_latch(it.first, it.second)) {
+			db.find_mux_feedback(it.second, it.first, true, true);
+			db.initvals.remove_init(it.first);
 			continue;
 		}
 
@@ -508,10 +641,10 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 
 		if (proc->get_bool_attribute(ID::always_latch) && !is_nosync)
 			log_error("No latch inferred for signal `%s.%s' from always_latch process `%s.%s'.\n",
-					db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str());
+					db.module->name, log_signal(lhs), db.module->name, proc->name);
 		else if (!is_nosync)
 			log("No latch inferred for signal `%s.%s' from process `%s.%s'.\n",
-					db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str());
+					db.module->name, log_signal(lhs), db.module->name, proc->name);
 		for (auto &bit : lhs) {
 			State val = db.initvals(bit);
 			if (db.initvals(bit) != State::Sx) {
@@ -563,19 +696,19 @@ void proc_dlatch(proc_dlatch_db_t &db, RTLIL::Process *proc, LatchPolicy policy)
 
 			if (proc->get_bool_attribute(ID::always_comb))
 				log_error("Latch inferred for signal `%s.%s' from always_comb process `%s.%s'.\n",
-						db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str());
+						db.module->name, log_signal(lhs), db.module->name, proc->name);
 			else if (proc->get_bool_attribute(ID::always_latch))
 				log("Latch inferred for signal `%s.%s' from always_latch process `%s.%s': %s\n",
-						db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str(), cell);
+						db.module->name, log_signal(lhs), db.module->name, proc->name, cell);
 			else if (policy == LatchPolicy::Error)
 				log_error("Latch inferred for signal `%s.%s' from process `%s.%s': %s\n",
-						db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str(), cell);
+						db.module->name, log_signal(lhs), db.module->name, proc->name, cell);
 			else if (policy == LatchPolicy::Warn)
 				log_warning("Latch inferred for signal `%s.%s' from process `%s.%s': %s\n",
-						db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str(), cell);
+						db.module->name, log_signal(lhs), db.module->name, proc->name, cell);
 			else
 				log("Latch inferred for signal `%s.%s' from process `%s.%s': %s\n",
-						db.module->name.c_str(), log_signal(lhs), db.module->name.c_str(), proc->name.c_str(), cell);
+						db.module->name, log_signal(lhs), db.module->name, proc->name, cell);
 		}
 
 		offset += width;
@@ -622,7 +755,7 @@ struct ProcDlatchPass : public Pass {
 
 		LatchPolicy policy;
 		if (!latch_policy_from_string(policy_str, policy))
-			log_cmd_error("Invalid value '%s' for -latches (expected info|warn|error).\n", policy_str.c_str());
+			log_cmd_error("Invalid value '%s' for -latches (expected info|warn|error).\n", policy_str);
 
 		for (auto mod : design->all_selected_modules()) {
 			proc_dlatch_db_t db(mod);

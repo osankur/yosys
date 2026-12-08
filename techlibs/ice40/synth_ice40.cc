@@ -35,6 +35,15 @@ struct SynthIce40Pass : public ScriptPass
 		RTLIL::constpad["synth_ice40.abc9.hx.W"] = "250";
 		RTLIL::constpad["synth_ice40.abc9.lp.W"] = "400";
 		RTLIL::constpad["synth_ice40.abc9.u.W"] = "750";
+		target_register.emplace("ice40", Target{
+			"Lattice iCE40",
+			{
+				{"", { // default
+					"",
+					{"+/ice40/cells_sim.v"}
+				}}
+			}
+		});
 	}
 
 	void help() override
@@ -106,7 +115,7 @@ struct SynthIce40Pass : public ScriptPass
 		log("        read/write collision\" (same result as setting the no_rw_check\n");
 		log("        attribute on all memories).\n");
 		log("\n");
-		log("%s", SynthLatchesConfig::help());
+		SynthLatchesConfig::help();
 		log("\n");
 		log("\n");
 		log("The following commands are executed by this synthesis command:\n");
@@ -275,7 +284,7 @@ struct SynthIce40Pass : public ScriptPass
 
 		if (check_label("begin"))
 		{
-			run("read_verilog " + define + " -lib -specify +/ice40/cells_sim.v");
+			run("read_verilog " + define + " -lib -specify -DTIMING=1 +/ice40/cells_sim.v");
 			run(stringf("hierarchy -check %s", help_mode ? "-top <top>" : top_opt));
 			run(stringf("proc -latches %s", latches.str()));
 		}
@@ -387,7 +396,7 @@ struct SynthIce40Pass : public ScriptPass
 					run("techmap -map +/gate2lut.v -D LUT_WIDTH=4", "(only if -noabc)");
 			}
 			if (!noabc) {
-				run("read_verilog " + define + " -icells -lib -specify +/ice40/abc9_model.v");
+				run("read_verilog " + define + " -icells -lib -specify -DTIMING=1 +/ice40/abc9_model.v");
 				std::string abc9_opts;
 				std::string k = "synth_ice40.abc9.W";
 				if (active_design && active_design->scratchpad.count(k))
@@ -431,12 +440,12 @@ struct SynthIce40Pass : public ScriptPass
 					run(stringf("opt_clean -purge"),
 							"                                 (vpr mode)");
 					run(stringf("write_blif -attr -cname -conn -param %s",
-							help_mode ? "<file-name>" : blif_file.c_str()),
+							help_mode ? "<file-name>" : blif_file),
 							" (vpr mode)");
 				}
 				if (!vpr)
 					run(stringf("write_blif -gates -attr -param %s",
-							help_mode ? "<file-name>" : blif_file.c_str()),
+							help_mode ? "<file-name>" : blif_file),
 							"       (non-vpr mode)");
 			}
 		}

@@ -1,0 +1,2 @@
+# Empty dependencies file for yosys_anlogic_eqn.
+# This may be replaced when dependencies are built.

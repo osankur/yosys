@@ -1,0 +1,1 @@
+/usr/bin/c++ -Og -ggdb -fPIE -pie -Wl,--dependency-file=CMakeFiles/sn.dir/link.d CMakeFiles/sn.dir/src/snMain.cpp.o -o ../../../sn  libsn_slang_lib.a ../../../libs/slang/lib/libsvlang.a

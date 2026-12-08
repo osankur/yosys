@@ -1,0 +1,1 @@
+/usr/bin/c++ -Og -ggdb -Wall -Wextra -Werror=unused-variable -Werror=unused-parameter -Werror=unused-function -fPIE -pie -Wl,--dependency-file=CMakeFiles/yosys-filterlib.dir/link.d "CMakeFiles/yosys-filterlib.dir/filterlib.cc.o" -o ../../yosys-filterlib

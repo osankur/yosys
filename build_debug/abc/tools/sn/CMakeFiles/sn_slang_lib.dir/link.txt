@@ -1,0 +1,2 @@
+/usr/bin/ar qc libsn_slang_lib.a CMakeFiles/sn_slang_lib.dir/src/snSlang.cpp.o
+/usr/bin/ranlib libsn_slang_lib.a

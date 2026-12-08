@@ -43,7 +43,7 @@ static void add_formal(RTLIL::Module *module, const std::string &celltype, const
 		RTLIL::SigSpec sig_a = wire;
 		if (negate) {
 			RTLIL::Wire *neg_wire = module->addWire(NEW_ID, wire->width);
-			module->addNot(NEW_ID, wire, neg_wire);
+			module->addNot(NEW_ID, RTLIL::SigSpec(wire), RTLIL::SigSpec(neg_wire));
 			sig_a = neg_wire;
 		}
 
@@ -68,10 +68,11 @@ static void add_wire(RTLIL::Design *design, RTLIL::Module *module, std::string n
 {
 	RTLIL::Wire *wire = nullptr;
 	name = RTLIL::escape_id(name);
+	IdString name_ref = design->twines().find(name);
 
-	if (module->count_id(name) != 0)
+	if (module->count_id(name_ref) != 0)
 	{
-		wire = module->wire(name);
+		wire = module->wire(name_ref);
 
 		if (wire != nullptr && wire->width != width)
 			wire = nullptr;
@@ -103,6 +104,8 @@ static void add_wire(RTLIL::Design *design, RTLIL::Module *module, std::string n
 	if (!flag_global)
 		return;
 
+	IdString port_id = design->twines().add(name);
+
 	for (auto cell : module->cells())
 	{
 		RTLIL::Module *mod = design->module(cell->type);
@@ -112,10 +115,10 @@ static void add_wire(RTLIL::Design *design, RTLIL::Module *module, std::string n
 			continue;
 		if (mod->get_blackbox_attribute())
 			continue;
-		if (cell->hasPort(name))
+		if (cell->hasPort(port_id))
 			continue;
 
-		cell->setPort(name, wire);
+		cell->setPort(port_id, wire);
 		log("Added connection %s to cell %s.%s (%s).\n", name, module->name, cell->name, cell->type);
 	}
 }

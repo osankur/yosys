@@ -1,0 +1,1 @@
+/usr/bin/c++ -Og -ggdb -fPIE -pie -Wl,--dependency-file=CMakeFiles/yosys-abc.dir/link.d "CMakeFiles/yosys-abc.dir/abc/src/base/main/main.c.o" -o yosys-abc  libyosys-abc.a /usr/lib/x86_64-linux-gnu/libreadline.so

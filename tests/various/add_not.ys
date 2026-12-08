@@ -22,6 +22,6 @@ select -assert-count 2 t:$assert
 select -assert-count 2 t:$assume
 select -assert-count 2 t:$not
 
-# Each negated formal cell must be fed by exactly one inverter.
-select -assert-count 1 t:$not %ci t:$assert
-select -assert-count 1 t:$not %ci t:$assume
+# The $assert/$assume cells must be fed by exactly one inverter each.
+select -assert-count 1 t:$assert %ci* t:$not %i
+select -assert-count 1 t:$assume %ci* t:$not %i

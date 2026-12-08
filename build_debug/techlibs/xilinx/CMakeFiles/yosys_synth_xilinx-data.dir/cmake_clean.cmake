@@ -1,0 +1,42 @@
+file(REMOVE_RECURSE
+  "../../share/xilinx/abc9_model.v"
+  "../../share/xilinx/arith_map.v"
+  "../../share/xilinx/brams_defs.vh"
+  "../../share/xilinx/brams_xc2v.txt"
+  "../../share/xilinx/brams_xc2v_map.v"
+  "../../share/xilinx/brams_xc3sda.txt"
+  "../../share/xilinx/brams_xc3sda_map.v"
+  "../../share/xilinx/brams_xc4v.txt"
+  "../../share/xilinx/brams_xc4v_map.v"
+  "../../share/xilinx/brams_xc5v_map.v"
+  "../../share/xilinx/brams_xc6v_map.v"
+  "../../share/xilinx/brams_xcu_map.v"
+  "../../share/xilinx/brams_xcv.txt"
+  "../../share/xilinx/brams_xcv_map.v"
+  "../../share/xilinx/cells_map.v"
+  "../../share/xilinx/cells_sim.v"
+  "../../share/xilinx/cells_xtra.v"
+  "../../share/xilinx/ff_map.v"
+  "../../share/xilinx/lut_map.v"
+  "../../share/xilinx/lutrams_xc5v.txt"
+  "../../share/xilinx/lutrams_xc5v_map.v"
+  "../../share/xilinx/lutrams_xcu.txt"
+  "../../share/xilinx/lutrams_xcv.txt"
+  "../../share/xilinx/lutrams_xcv_map.v"
+  "../../share/xilinx/mux_map.v"
+  "../../share/xilinx/urams.txt"
+  "../../share/xilinx/urams_map.v"
+  "../../share/xilinx/xc3s_mult_map.v"
+  "../../share/xilinx/xc3sda_dsp_map.v"
+  "../../share/xilinx/xc4v_dsp_map.v"
+  "../../share/xilinx/xc5v_dsp_map.v"
+  "../../share/xilinx/xc6s_dsp_map.v"
+  "../../share/xilinx/xc7_dsp_map.v"
+  "../../share/xilinx/xcu_dsp_map.v"
+  "CMakeFiles/yosys_synth_xilinx-data"
+)
+
+# Per-language clean rules from dependency scanning.
+foreach(lang )
+  include(CMakeFiles/yosys_synth_xilinx-data.dir/cmake_clean_${lang}.cmake OPTIONAL)
+endforeach()

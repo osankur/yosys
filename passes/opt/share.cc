@@ -77,8 +77,14 @@ struct ShareWorker
 
 		queue_bits.insert(modwalker.signal_outputs.begin(), modwalker.signal_outputs.end());
 
+		for (auto wire : module->wires())
+			if (wire->get_bool_attribute(ID::keep))
+				for (auto bit : modwalker.sigmap(wire))
+					queue_bits.insert(bit);
+
+		// never share through a barrier
 		for (auto &it : module->cells_)
-			if (!StaticCellTypes::Compat::internals_nomem_noff(it.second->type)) {
+			if (!StaticCellTypes::Compat::internals_nomem_noff(it.second->type) || it.second->type == ID($barrier)) {
 				pool<RTLIL::SigBit> &bits = modwalker.cell_inputs[it.second];
 				queue_bits.insert(bits.begin(), bits.end());
 			}
@@ -514,7 +520,7 @@ struct ShareWorker
 			if (c1->parameters.at(ID::A_SIGNED).as_bool() != c2->parameters.at(ID::A_SIGNED).as_bool())
 			{
 				RTLIL::Cell *unsigned_cell = c1->parameters.at(ID::A_SIGNED).as_bool() ? c2 : c1;
-				if (unsigned_cell->getPort(ID::A).to_sigbit_vector().back() != RTLIL::State::S0) {
+				if (GetSize(unsigned_cell->getPort(ID::A)) == 0 || unsigned_cell->getPort(ID::A).msb() != RTLIL::State::S0) {
 					unsigned_cell->parameters.at(ID::A_WIDTH) = unsigned_cell->parameters.at(ID::A_WIDTH).as_int() + 1;
 					RTLIL::SigSpec new_a = unsigned_cell->getPort(ID::A);
 					new_a.append(RTLIL::State::S0);
@@ -586,7 +592,7 @@ struct ShareWorker
 
 			{
 				RTLIL::Cell *unsigned_cell = c1->parameters.at(ID::A_SIGNED).as_bool() ? c2 : c1;
-				if (unsigned_cell->getPort(ID::A).to_sigbit_vector().back() != RTLIL::State::S0) {
+				if (GetSize(unsigned_cell->getPort(ID::A)) == 0 || unsigned_cell->getPort(ID::A).msb() != RTLIL::State::S0) {
 					unsigned_cell->parameters.at(ID::A_WIDTH) = unsigned_cell->parameters.at(ID::A_WIDTH).as_int() + 1;
 					RTLIL::SigSpec new_a = unsigned_cell->getPort(ID::A);
 					new_a.append(RTLIL::State::S0);
@@ -599,7 +605,7 @@ struct ShareWorker
 			if (c1->parameters.at(ID::B_SIGNED).as_bool() != c2->parameters.at(ID::B_SIGNED).as_bool())
 			{
 				RTLIL::Cell *unsigned_cell = c1->parameters.at(ID::B_SIGNED).as_bool() ? c2 : c1;
-				if (unsigned_cell->getPort(ID::B).to_sigbit_vector().back() != RTLIL::State::S0) {
+				if (GetSize(unsigned_cell->getPort(ID::B)) == 0 || unsigned_cell->getPort(ID::B).msb() != RTLIL::State::S0) {
 					unsigned_cell->parameters.at(ID::B_WIDTH) = unsigned_cell->parameters.at(ID::B_WIDTH).as_int() + 1;
 					RTLIL::SigSpec new_b = unsigned_cell->getPort(ID::B);
 					new_b.append(RTLIL::State::S0);
@@ -1208,7 +1214,7 @@ struct ShareWorker
 		if (!sat_warned)
 			log_warning("share: solver effort budget for module %s is exhausted, leaving the "
 					"remaining cells un-shared. Raise or clear the limit with the scratchpad "
-					"option 'share.sat_effort' (0 disables it).\n", log_id(module));
+					"option 'share.sat_effort' (0 disables it).\n", module);
 		sat_warned = true;
 		return true;
 	}
@@ -1291,10 +1297,10 @@ struct ShareWorker
 				continue;
 			}
 
-			log("    Found %d candidates:", GetSize(candidates));
+			std::string message = stringf("    Found %d candidates:", GetSize(candidates));
 			for (auto c : candidates)
-				log(" %s", c);
-			log("\n");
+				message += stringf(" %s", c);
+			log("%s\n", message);
 
 			for (auto other_cell : candidates)
 			{
@@ -1429,10 +1435,10 @@ struct ShareWorker
 
 					if (res == SatEffortBudget::Result::Sat) {
 						log("      According to the SAT solver this pair of cells can not be shared.\n");
-						log("      Model from SAT solver: %s = %d'", log_signal(all_ctrl_signals), GetSize(sat_model_values));
+						std::string value;
 						for (int i = GetSize(sat_model_values)-1; i >= 0; i--)
-							log("%c", sat_model_values[i] ? '1' : '0');
-						log("\n");
+							value += sat_model_values[i] ? '1' : '0';
+						log("      Model from SAT solver: %s = %d'%s\n", log_signal(all_ctrl_signals), GetSize(sat_model_values), value);
 						continue;
 					}
 

@@ -2,11 +2,28 @@
 #end:$
 begin:
     hierarchy -check [-top <top> | -auto-top]
+    optbarriers    (if -barriers)
+    proc [-ifx]
+
+formal:    (if -formal)
+    setundef -undriven -anyseq   a:anyseq
+    setundef -undriven -anyconst a:anyconst
+    setundef -undriven -allseq   a:allseq
+    setundef -undriven -allconst a:allconst
+    peepopt -formalclk
+    check
+    setundef -undriven -anyseq
+    check -assert
+    memory_nordff
+    async2sync    (if -formal without multiclock)
+    clk2fflogic -nopeepopt -nolower    (if -formal multiclock)
+    chformal -lower
+    memory_map -formal    (if -formal memmap)
+    formalff -setundef -ff2anyinit -hierarchy
 
 coarse:
-    proc [-ifx]
     check
-    flatten    (if -flatten)
+    flatten [-barriers]    (if -flatten)
     future
     opt_expr -keepdc
     check

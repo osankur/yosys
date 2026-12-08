@@ -1,0 +1,41 @@
+file(REMOVE_RECURSE
+  "CMakeFiles/yosys_read_slang.dir/lib/src/addressing.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/addressing.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/async_pattern.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/async_pattern.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/builder.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/builder.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/diag.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/diag.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/initialization.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/initialization.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/lvalue.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/lvalue.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/naming.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/naming.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/procedural.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/procedural.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/slang_frontend.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/slang_frontend.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/sva.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/sva.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/variables.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/variables.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/abort_helpers.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/abort_helpers.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/backend_builder.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/backend_builder.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/blackboxes.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/blackboxes.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/cases.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/cases.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/driver.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/driver.cc.o.d"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/ir.cc.o"
+  "CMakeFiles/yosys_read_slang.dir/lib/src/yosys_plugin/ir.cc.o.d"
+)
+
+# Per-language clean rules from dependency scanning.
+foreach(lang CXX)
+  include(CMakeFiles/yosys_read_slang.dir/cmake_clean_${lang}.cmake OPTIONAL)
+endforeach()

@@ -33,8 +33,8 @@
 USING_YOSYS_NAMESPACE
 PRIVATE_NAMESPACE_BEGIN
 
-#define BITWISE_OPS ID($buf), ID($not), ID($mux), ID($and), ID($or), ID($xor), ID($xnor), ID($fa), \
-					ID($bwmux)
+#define BITWISE_OPS ID($buf), ID($barrier), ID($not), ID($mux), ID($and), ID($or), ID($xor), ID($xnor), \
+					ID($fa), ID($bwmux)
 
 #define REDUCE_OPS ID($reduce_and), ID($reduce_or), ID($reduce_xor), ID($reduce_xnor), ID($reduce_bool)
 
@@ -115,6 +115,13 @@ struct Index {
 	bool inline_whiteboxes = false;
 	bool allow_blackboxes = false;
 
+	bool is_known_op(Cell *cell)
+	{
+		if (cell->type == ID($barrier))
+			return !allow_blackboxes;
+		return known_ops(cell->type);
+	}
+
 	int index_module(RTLIL::Module *m)
 	{
 		ModuleInfo &info = modules[m];
@@ -129,7 +136,7 @@ struct Index {
 		int pos = index_wires(info, m);
 
 		for (auto cell : m->cells()) {
-			if (known_ops(cell->type) || cell->type.in(ID($scopeinfo), ID($specify2), ID($specify3), ID($specrule), ID($input_port)))
+			if (is_known_op(cell) || cell->type.in(ID($scopeinfo), ID($specify2), ID($specify3), ID($specrule), ID($input_port)))
 				continue;
 
 			Module *submodule = cell_def(m->design, cell);
@@ -395,7 +402,7 @@ struct Index {
 	struct ShiftDesc {
 		SigSpec aport;
 		SigSpec bport;
-		int width; // width of the vector being shifted 
+		int width; // width of the vector being shifted
 		Lit pad;
 		Lit fill;
 		bool left;
@@ -611,7 +618,7 @@ struct Index {
 					a = CFALSE;
 			}
 
-			if (cell->type.in(ID($buf), ID($pos), ID($_BUF_))) {
+			if (cell->type.in(ID($buf), ID($barrier), ID($pos), ID($_BUF_))) {
 				return a;
 			} else if (cell->type.in(ID($not), ID($_NOT_))) {
 				return NOT(a);
@@ -827,10 +834,12 @@ struct Index {
 		}
 	};
 
-	bool visit_hook(int, HierCursor&, SigBit)
+	bool visit_prehook(int, HierCursor&, SigBit)
 	{
 		return false;
 	}
+
+	void visit_posthook(Lit, SigBit) {}
 
 	Lit visit(HierCursor &cursor, SigBit bit)
 	{
@@ -847,7 +856,7 @@ struct Index {
 
 		int idx = cursor.bitwire_index(*this, bit);
 		if (lits[idx] == Writer::EMPTY_LIT - 1)
-			log_error("Combinational cycle through %s in %s\n", log_signal(bit), log_id(cursor.leaf_module(*this)));
+			log_error("Combinational cycle through %s in %s\n", log_signal(bit), cursor.leaf_module(*this));
 		if (lits[idx] != Writer::EMPTY_LIT) {
 			// literal already assigned
 			return lits[idx];
@@ -856,7 +865,7 @@ struct Index {
 
 		// provide means for the derived class to override
 		// the visit behavior
-		if ((static_cast<Writer*>(this))->visit_hook(idx, cursor, bit)) {
+		if ((static_cast<Writer*>(this))->visit_prehook(idx, cursor, bit)) {
 			return lits[idx];
 		}
 
@@ -865,7 +874,7 @@ struct Index {
 			// an output of a cell
 			Cell *driver = bit.wire->driverCell();
 
-			if (known_ops(driver->type)) {
+			if (is_known_op(driver)) {
 				ret = impl_op(cursor, driver, bit.wire->driverPort(), bit.offset);
 			} else {
 				Module *def = cursor.enter(*this, driver);
@@ -874,10 +883,10 @@ struct Index {
 					Wire *w = def->wire(portname);
 					if (!w)
 						log_error("Output port %s on instance %s of %s doesn't exist\n",
-								  portname.unescape(), driver, def);
+								  design->twines().unescaped_str(portname), driver, def);
 					if (bit.offset >= w->width)
 						log_error("Bit position %d of output port %s on instance %s of %s is out of range (port has width %d)\n",
-								  bit.offset, portname.unescape(), driver, def, w->width);
+								  bit.offset, design->twines().unescaped_str(portname), driver, def, w->width);
 					ret = visit(cursor, SigBit(w, bit.offset));
 				}
 				cursor.exit(*this);
@@ -893,15 +902,17 @@ struct Index {
 				IdString portname = bit.wire->name;
 				if (!instance->hasPort(portname))
 					log_error("Input port %s on instance %s of %s unconnected\n",
-							  portname.unescape(), instance, instance->type);
+							  design->twines().unescaped_str(portname), instance, instance->type);
 				auto &port = instance->getPort(portname);
 				if (bit.offset >= port.size())
 					log_error("Bit %d of input port %s on instance %s of %s unconnected\n",
-							  bit.offset, portname.unescape(), instance, instance->type.unescape());
+							  bit.offset, design->twines().unescaped_str(portname), instance, instance->type.unescape());
 				ret = visit(cursor, port[bit.offset]);
 			}
 			cursor.enter(*this, instance);
 		}
+
+		(static_cast<Writer*>(this))->visit_posthook(ret, bit);
 
 		lits[idx] = ret;
 		return ret;
@@ -1010,6 +1021,9 @@ struct AigerWriter : Index<AigerWriter, unsigned int, 0, 1> {
 				 ninputs + nlatches + nands, ninputs, nlatches, noutputs, nands);
 		f->write(buf, strlen(buf));
 	}
+
+	// I am not proud of this hack, but it works.
+	virtual void visit_posthook(int, SigBit) {}
 
 	void write(std::ostream *f) {
 		reset_counters();
@@ -1149,7 +1163,7 @@ struct XAigerAnalysis : Index<XAigerAnalysis, int, 0, 0> {
 
 	pool<Cell *> seen;
 
-	bool visit_hook(int idx, HierCursor &cursor, SigBit bit)
+	bool visit_prehook(int idx, HierCursor &cursor, SigBit bit)
 	{
 		log_assert(cursor.is_top()); // TOOD: fix analyzer to work with hierarchy
 
@@ -1211,7 +1225,7 @@ struct XAigerAnalysis : Index<XAigerAnalysis, int, 0, 0> {
 		}
 
 		for (auto w : top->wires()) {
-			if (w->port_output) {
+			if (w->port_output || (!w->port_input && w->get_bool_attribute(ID::keep))) {
 				for (auto bit : SigSpec(w))
 					(void) eval_po(bit);
 			}
@@ -1345,7 +1359,7 @@ struct XAigerWriter : AigerWriter {
 				driven_by_opaque_box.insert(bit);
 				SigBit named = mapped_name(bit);
 				map_file << "input " << pis.size() - 1 << " " << named.wire->start_offset + named.offset
-						<< " " << named.wire->name.c_str() << "\n";
+						<< " " << design->twines().ref_token(named.wire->name) << "\n";
 			}
 		} else {
 			log_assert(!box_port);
@@ -1381,8 +1395,8 @@ struct XAigerWriter : AigerWriter {
 					if (map_file.is_open()) {
 						log_assert(cursor.is_top());
 						map_file << "pseudopo " << proper_pos_counter << " " << bitp
-							<< " " << box->name.c_str()
-							<< " " << conn.first.c_str() << "\n";
+							<< " " << design->twines().ref_token(box->name)
+							<< " " << design->twines().ref_token(conn.first) << "\n";
 					}
 					proper_pos_counter++;
 					pos.push_back(std::make_pair(bit, cursor));
@@ -1399,13 +1413,31 @@ struct XAigerWriter : AigerWriter {
 
 					// If the following log_errors fire, make sure your design/flow passes `check -assert` before `write_xaiger2`.
 					if (!bit.wire)
-						log_error("Bad connection: %s/%s connected to non-wire %s\n", box, conn.first.unescape(), log_signal(bit));
+						log_error("Bad connection: %s/%s connected to non-wire %s\n", box, design->twines().unescaped_str(conn.first), log_signal(bit));
 					if (bit.wire->port_input && !bit.wire->port_output)
-						log_error("Bad connection: %s/%s with non-input port direction connected to wire %s marked as port input\n", box, conn.first.unescape(), log_signal(bit));
+						log_error("Bad connection: %s/%s with non-input port direction connected to wire %s marked as port input\n", box, design->twines().unescaped_str(conn.first), log_signal(bit));
 
 
 					ensure_pi(bit, cursor);
 					keep_wires.insert(bit.wire);
+				}
+			}
+		}
+	}
+
+	void visit_posthook(int lit, SigBit bit) override
+	{
+		if (design->scratchpad_get_bool("abc9.locations") && map_file.is_open()) {
+			map_file << "name " << lit << " " << bit.offset
+				<< " " << design->twines().ref_token(bit.wire->name) << "\n";
+			if (bit.wire->has_attribute(ID::src)) {
+				for (auto source : bit.wire->get_strpool_attribute(ID::src)) {
+					map_file << "source " << lit << " " << bit.offset << " " << source << '\n';
+				}
+			}
+			if (bit.wire->driverCell()->has_attribute(ID::src)) {
+				for (auto source : bit.wire->driverCell()->get_strpool_attribute(ID::src)) {
+					map_file << "source " << lit << " " << bit.offset << " " << source << '\n';
 				}
 			}
 		}
@@ -1440,10 +1472,6 @@ struct XAigerWriter : AigerWriter {
 			auto &minfo = cursor.leaf_minfo(*this);
 
 			for (auto box : minfo.found_blackboxes) {
-				log_debug(" - %s.%s (type %s): ", cursor.path(),
-						  box,
-						  box->type.unescape());
-
 				Module *box_module = design->module(box->type), *box_derived;
 
 				if (box_module && !box->parameters.empty()) {
@@ -1454,15 +1482,18 @@ struct XAigerWriter : AigerWriter {
 					box_derived = box_module;
 				}
 
+				std::string box_type = "opaque";
 				if (box_derived && box_derived->has_attribute(ID::abc9_box_id)) {
 					// This is an ABC9 box, we have timing data, maybe even a whitebox model
 					// These need to go last in the AIGER port list.
 					nonopaque_boxes.push_back(std::make_tuple(cursor, box, box_derived));
-					log_debug("non-opaque\n");
+					box_type = "non-opaque";
 				} else {
 					opaque_boxes.push_back(std::make_tuple(cursor, box, box_derived));
-					log_debug("opaque\n");
 				}
+				log_debug(" - %s.%s (type %s): %s\n", cursor.path(),
+						  box,
+						  box->type.unescape(), box_type);
 			}
 		});
 
@@ -1494,7 +1525,7 @@ struct XAigerWriter : AigerWriter {
 
 			if (map_file.is_open()) {
 				log_assert(cursor.is_top());
-				map_file << "box " << box_seq << " 0 " << box->name.c_str() << "\n";
+				map_file << "box " << box_seq << " 0 " << design->twines().ref_token(box->name) << "\n";
 			}
 			box_seq++;
 
@@ -1513,7 +1544,7 @@ struct XAigerWriter : AigerWriter {
 						} else {
 							// FIXME: hierarchical path
 							log_debug("connection on port %s[%d] of instance %s (type %s) missing, using 1'bx\n",
-										port_id.unescape(), i, box, box->type.unescape());
+										design->twines().unescaped_str(port_id), i, box, box->type.unescape());
 							bit = RTLIL::Sx;
 						}
 
@@ -1549,7 +1580,7 @@ struct XAigerWriter : AigerWriter {
 						} else {
 							// FIXME: hierarchical path
 							log_debug("connection on port %s[%d] of instance %s (type %s) missing\n",
-										port_id.unescape(), i, box, box->type.unescape());
+										design->twines().unescaped_str(port_id), i, box, box->type.unescape());
 							pad_pi();
 							continue;
 						}
@@ -1569,7 +1600,7 @@ struct XAigerWriter : AigerWriter {
 						holes_module->addBuf(NEW_ID, SigSpec(State::S0, port->width), w);
 				} else {
 					log_error("Ambiguous port direction on %s/%s\n",
-							  box->type.unescape(), port_id.unescape());
+							  box->type.unescape(), design->twines().unescaped_str(port_id));
 				}
 			}
 		}
@@ -1637,9 +1668,16 @@ struct XAigerWriter : AigerWriter {
 	{
 		if (map_file.is_open())
 			map_file << symbol << " " << proper_pos_counter << " " << w->start_offset + i
-				<< " " << w->name.c_str() << "\n";
+				<< " " << design->twines().ref_token(w->name) << "\n";
 		proper_pos_counter++;
 		pos.push_back(std::make_pair(SigBit(w, i), HierCursor{}));
+	}
+
+	void add_node(Wire *w, int i)
+	{
+		if (map_file.is_open())
+			map_file << "node" << " " << proper_pos_counter << " " << w->start_offset + i
+				<< " " << design->twines().ref_token(w->name) << "\n";
 	}
 
 	void write(std::ostream *f) {
@@ -1807,7 +1845,7 @@ struct Aiger2Backend : Backend {
 		log("\n");
 		log("This command is able to ingest all combinational cells except for:\n");
 		log("\n");
-		log("    ");
+		std::string message;
 		int col = 0;
 		for (size_t i = 0; i < StaticCellTypes::builder.count; i++) {
 			auto &cell = StaticCellTypes::builder.cells[i];
@@ -1817,19 +1855,21 @@ struct Aiger2Backend : Backend {
 				continue;
 			if (known_ops(cell.type))
 				continue;
-			std::string name = cell.type.unescape();
+			std::string name = ID::unescaped_str(cell.type);
 			if (col + name.size() + 2 > 72) {
-				log("\n    ");
+				log("    %s\n", message);
+				message = "";
 				col = 0;
 			}
 			col += name.size() + 2;
-			log("%s, ", name.c_str());
+			message += stringf("%s, ", name);
 		}
-		log("\n");
+		if (!message.empty())
+			log("    %s\n", message);
 		log("\n");
 		log("And all combinational gates except for:\n");
 		log("\n");
-		log("    ");
+		message = "";
 		col = 0;
 		for (size_t i = 0; i < StaticCellTypes::builder.count; i++) {
 			auto &cell = StaticCellTypes::builder.cells[i];
@@ -1839,14 +1879,17 @@ struct Aiger2Backend : Backend {
 				continue;
 			if (known_ops(cell.type))
 				continue;
-			std::string name = cell.type.unescape();
+			std::string name = ID::unescaped_str(cell.type);
 			if (col + name.size() + 2 > 72) {
-				log("\n    ");
+				log("    %s\n", message);
+				message = "";
 				col = 0;
 			}
 			col += name.size() + 2;
-			log("%s, ", name.c_str());
+			message += stringf("%s, ", name);
 		}
+		if (!message.empty())
+			log("    %s\n", message);
 		log("\n");
 	}
 
@@ -1865,7 +1908,7 @@ struct Aiger2Backend : Backend {
 			else
 				break;
 		}
-		extra_args(f, filename, args, argidx);
+		extra_args(f, filename, args, argidx, true);
 
 		Module *top = design->top_module();
 
@@ -1886,10 +1929,7 @@ struct Aiger2Backend : Backend {
 } Aiger2Backend;
 
 struct XAiger2Backend : Backend {
-	XAiger2Backend() : Backend("xaiger2", "(experimental) write module to XAIGER file")
-	{
-		experimental();
-	}
+	XAiger2Backend() : Backend("xaiger2", "write module to XAIGER file") { }
 
 	void help() override
 	{
@@ -1941,7 +1981,7 @@ struct XAiger2Backend : Backend {
 			else
 				break;
 		}
-		extra_args(f, filename, args, argidx);
+		extra_args(f, filename, args, argidx, true);
 
 		Module *top = design->top_module();
 
